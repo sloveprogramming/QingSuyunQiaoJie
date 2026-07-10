@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>试卷分析管理看板</title>
+    <style>
+        :root {
+            --bg: #f5f7fa;
+            --card-bg: #ffffff;
+            --text: #1a1a2e;
+            --text-secondary: #6b7280;
+            --border: #e5e7eb;
+            --primary: #4f46e5;
+            --primary-light: #eef2ff;
+            --success: #10b981;
+            --danger: #ef4444;
+            --pending: #6b7280;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+        }
+        .header {
+            background: var(--card-bg);
+            border-bottom: 1px solid var(--border);
+            padding: 16px 24px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            position: sticky; top: 0; z-index: 100;
+        }
+        .header h1 { font-size: 20px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+        .header h1 span { color: var(--primary); }
+        .stats-bar {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+            gap: 16px; padding: 24px; max-width: 1400px; margin: 0 auto;
+        }
+        .stat-card {
+            background: var(--card-bg); border-radius: 12px; padding: 20px;
+            border: 1px solid var(--border);
+        }
+        .stat-card .label { font-size: 14px; color: var(--text-secondary); margin-bottom: 8px; }
+        .stat-card .value { font-size: 28px; font-weight: 700; }
+        .stat-card .value.pending { color: var(--pending); }
+        .stat-card .value.completed { color: var(--success); }
+        .stat-card .value.failed { color: var(--danger); }
+        .main-content { max-width: 1400px; margin: 0 auto; padding: 0 24px 24px; }
+        .filter-bar {
+            display: flex; gap: 12px; align-items: center; margin-bottom: 16px; flex-wrap: wrap;
+        }
+        .filter-bar select, .filter-bar input {
+            padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px;
+            font-size: 14px; background: var(--card-bg);
+        }
+        .filter-bar button {
+            padding: 8px 20px; background: var(--primary); color: white;
+            border: none; border-radius: 8px; cursor: pointer; font-size: 14px; font-weight: 500;
+        }
+        .filter-bar button:hover { opacity: 0.9; }
+        .filter-bar .refresh-btn { background: transparent; color: var(--text-secondary); border: 1px solid var(--border); }
+        .table-container { background: var(--card-bg); border-radius: 12px; border: 1px solid var(--border); overflow: hidden; }
+        table { width: 100%; border-collapse: collapse; }
+        th {
+            text-align: left; padding: 12px 16px; font-size: 13px; font-weight: 600;
+            color: var(--text-secondary); background: var(--bg); border-bottom: 1px solid var(--border);
+        }
+        td { padding: 12px 16px; font-size: 14px; border-bottom: 1px solid var(--border); }
+        tr:hover td { background: var(--primary-light); }
+        .status-badge {
+            display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px;
+            border-radius: 20px; font-size: 12px; font-weight: 500;
+        }
+        .status-badge.completed { background: #d1fae5; color: #065f46; }
+        .status-badge.pending { background: #f3f4f6; color: #4b5563; }
+        .status-badge.processing { background: #dbeafe; color: #1e40af; }
+        .status-badge.failed { background: #fee2e2; color: #991b1b; }
+        .btn-view {
+            padding: 4px 12px; background: var(--primary); color: white;
+            border: none; border-radius: 6px; cursor: pointer; font-size: 13px;
+        }
+        .btn-view:hover { opacity: 0.85; }
+        .pagination { display: flex; justify-content: center; align-items: center; gap: 8px; padding: 16px; }
+        .pagination button {
+            padding: 6px 14px; border: 1px solid var(--border); background: var(--card-bg);
+            border-radius: 6px; cursor: pointer; font-size: 13px;
+        }
+        .pagination button:disabled { opacity: 0.5; cursor: not-allowed; }
+        .pagination .page-info { font-size: 14px; color: var(--text-secondary); }
+        .modal-overlay {
+            display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5);
+            z-index: 200; justify-content: center; align-items: center;
+        }
+        .modal-overlay.active { display: flex; }
+        .modal {
+            background: var(--card-bg); border-radius: 16px; width: 90%; max-width: 800px;
+            max-height: 85vh; overflow: auto; padding: 24px;
+        }
+        .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+        .modal-header h2 { font-size: 18px; }
+        .modal-close { background: none; border: none; font-size: 24px; cursor: pointer; color: var(--text-secondary); }
+        .modal-body { font-size: 14px; line-height: 1.7; }
+        .modal-body .section { margin-bottom: 16px; padding: 12px; background: var(--bg); border-radius: 8px; }
+        .modal-body .section-title { font-weight: 600; margin-bottom: 8px; color: var(--primary); }
+        .modal-body pre {
+            background: #1e1e2e; color: #cdd6f4; padding: 16px; border-radius: 8px;
+            overflow-x: auto; font-size: 13px; white-space: pre-wrap;
+        }
+        .empty-state { text-align: center; padding: 48px; color: var(--text-secondary); }
+        .empty-state .icon { font-size: 48px; margin-bottom: 12px; }
+
+        /* ===== 分析结果展示样式 ===== */
+        .result-card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 12px; margin-bottom: 16px; overflow: hidden; }
+        .result-card .card-header { background: var(--bg); padding: 12px 16px; font-weight: 600; font-size: 15px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 8px; }
+        .result-card .card-body { padding: 16px; overflow-x: auto; }
+        .result-card .card-body h1 { font-size: 20px; margin: 16px 0 12px; }
+        .result-card .card-body h2 { font-size: 17px; margin: 14px 0 10px; color: var(--primary); }
+        .result-card .card-body h3 { font-size: 15px; margin: 12px 0 8px; }
+        .result-card .card-body p { margin: 8px 0; line-height: 1.8; }
+        .result-card .card-body ul, .result-card .card-body ol { margin: 8px 0; padding-left: 24px; line-height: 1.8; }
+        .result-card .card-body li { margin: 4px 0; }
+        .result-card .card-body strong { font-weight: 600; }
+        .result-card .card-body table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 14px; }
+        .result-card .card-body th, .result-card .card-body td { border: 1px solid var(--border); padding: 10px 12px; text-align: left; }
+        .result-card .card-body th { background: var(--bg); font-weight: 600; font-size: 13px; }
+        .result-card .card-body tr:nth-child(even) td { background: #fafafa; }
+        .result-card .card-body code { background: #f3f4f6; padding: 2px 6px; border-radius: 4px; font-size: 13px; }
+        .result-card .card-body a { color: var(--primary); text-decoration: none; }
+        .result-card .card-body a:hover { text-decoration: underline; }
+        .result-card .card-body blockquote {
+            border-left: 4px solid var(--primary); padding: 8px 16px; margin: 12px 0;
+            background: var(--primary-light); border-radius: 0 8px 8px 0;
+        }
+        .result-card .card-body hr { border: none; border-top: 1px solid var(--border); margin: 16px 0; }
+
+        .doc-download-btn {
+            display: inline-flex; align-items: center; gap: 8px;
+            padding: 12px 24px; background: #1a73e8; color: white;
+            border: none; border-radius: 8px; font-size: 15px; font-weight: 500;
+            cursor: pointer; text-decoration: none; margin: 4px 0;
+        }
+        .doc-download-btn:hover { background: #1557b0; }
+        .doc-download-btn svg { width: 20px; height: 20px; vertical-align: middle; }
+
+        .raw-toggle {
+            display: inline-block; margin: 8px 0; padding: 6px 14px;
+            background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
+            cursor: pointer; font-size: 13px; color: var(--text-secondary);
+        }
+        .raw-toggle:hover { background: var(--primary-light); color: var(--primary); }
+        .raw-block { display: none; }
+        .raw-block.show { display: block; }
+    </style>
+</head>
+<body>
+
+<div class="header">
+    <h1>📊 <span>试卷分析</span> 管理看板</h1>
+    <div style="font-size: 14px; color: var(--text-secondary);">青速云 → Dify 分析桥接</div>
+</div>
+
+<div class="stats-bar" id="statsBar">
+    <div class="stat-card">
+        <div class="label">📋 总记录</div>
+        <div class="value" id="totalCount">-</div>
+    </div>
+    <div class="stat-card">
+        <div class="label">✅ 已完成</div>
+        <div class="value completed" id="completedCount">-</div>
+    </div>
+    <div class="stat-card">
+        <div class="label">⏳ 待处理</div>
+        <div class="value pending" id="pendingCount">-</div>
+    </div>
+    <div class="stat-card">
+        <div class="label">❌ 失败</div>
+        <div class="value failed" id="failedCount">-</div>
+    </div>
+</div>
+
+<div class="main-content">
+    <div class="filter-bar">
+        <select id="statusFilter">
+            <option value="">全部状态</option>
+            <option value="pending">待处理</option>
+            <option value="processing">分析中</option>
+            <option value="completed">已完成</option>
+            <option value="failed">失败</option>
+        </select>
+        <button onclick="loadData()">🔍 查询</button>
+        <button class="refresh-btn" onclick="loadData()">🔄 刷新</button>
+        <span style="margin-left:auto;font-size:13px;color:var(--text-secondary);" id="autoRefreshHint">每30秒自动刷新</span>
+    </div>
+
+    <div class="table-container">
+        <table>
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>用户</th>
+                    <th>试卷</th>
+                    <th>得分</th>
+                    <th>用时</th>
+                    <th>状态</th>
+                    <th>时间</th>
+                    <th>操作</th>
+                </tr>
+            </thead>
+            <tbody id="tableBody">
+                <tr><td colspan="8" class="empty-state">
+                    <div class="icon">📋</div>
+                    <div>加载中...</div>
+                </td></tr>
+            </tbody>
+        </table>
+    </div>
+
+    <div class="pagination">
+        <button id="prevBtn" onclick="changePage(-1)" disabled>上一页</button>
+        <span class="page-info" id="pageInfo">第 1 页</span>
+        <button id="nextBtn" onclick="changePage(1)" disabled>下一页</button>
+    </div>
+</div>
+
+<div class="modal-overlay" id="modalOverlay">
+    <div class="modal">
+        <div class="modal-header">
+            <h2 id="modalTitle">分析详情</h2>
+            <button class="modal-close" onclick="closeModal()">&times;</button>
+        </div>
+        <div class="modal-body" id="modalBody">
+            <div class="section">
+                <div class="section-title">📌 基本信息</div>
+                <div id="modalInfo"></div>
+            </div>
+
+            <!-- 分析结果卡片（格式化的Dify报告） -->
+            <div id="resultCardContainer"></div>
+
+            <!-- 原始数据（可折叠） -->
+            <div style="margin-top:12px;text-align:center;">
+                <span class="raw-toggle" id="rawToggle" onclick="toggleRaw()">📄 查看原始JSON数据</span>
+            </div>
+            <div class="raw-block" id="rawDataBlock">
+                <div class="section">
+                    <div class="section-title">📋 Dify 原始返回</div>
+                    <pre id="modalResult">暂无分析结果</pre>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+var currentPage = 1;
+var pageSize = 20;
+
+async function loadData() {
+    var status = document.getElementById('statusFilter').value;
+    var params = new URLSearchParams({ page: currentPage, page_size: pageSize });
+    if (status) params.set('status', status);
+
+    try {
+        var resp = await fetch('/api/v1/analysis/list?' + params);
+        var result = await resp.json();
+        if (result.code !== 0) { showError('获取数据失败'); return; }
+        var data = result.data;
+        renderTable(data.items || []);
+        renderPagination(data.page || 1, data.total || 0);
+        await renderStats(data.total || 0);
+    } catch (e) {
+        showError('请求失败: ' + e.message);
+    }
+}
+
+function renderTable(items) {
+    var tbody = document.getElementById('tableBody');
+    if (!items || items.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="8" class="empty-state"><div class="icon">📭</div><div>暂无数据</div></td></tr>';
+        return;
+    }
+    tbody.innerHTML = items.map(function(item) {
+        return '<tr>' +
+            '<td>#' + item.id + '</td>' +
+            '<td><strong>' + (item.examineeName || '-') + '</strong>' +
+                '<span style="font-size:12px;color:var(--text-secondary)">' + (item.examineeCode || '') + '</span></td>' +
+            '<td>' + (item.paperName || '-') + '</td>' +
+            '<td>' + (item.realScore ?? '-') + ' / ' + (item.totalScore ?? '-') +
+                (item.passed === true ? ' ✅' : item.passed === false ? ' ❌' : '') + '</td>' +
+            '<td>' + formatDuration(item.useDuration) + '</td>' +
+            '<td>' + statusBadge(item.analysisStatus) + '</td>' +
+            '<td style="font-size:13px;color:var(--text-secondary)">' + formatTime(item.createdAt) + '</td>' +
+            '<td><button class="btn-view" onclick="viewDetail(' + item.id + ')">查看</button></td>' +
+        '</tr>';
+    }).join('');
+}
+
+function statusBadge(status) {
+    var map = { pending:'待处理', processing:'分析中', completed:'已完成', failed:'失败' };
+    return '<span class="status-badge ' + (status||'pending') + '">' + (map[status]||status) + '</span>';
+}
+
+function formatDuration(s) {
+    if (!s && s !== 0) return '-';
+    if (s < 60) return s + '秒';
+    var m = Math.floor(s/60), sec = s%60;
+    return sec ? m+'分'+sec+'秒' : m+'分钟';
+}
+
+function formatTime(iso) {
+    if (!iso) return '-';
+    return new Date(iso).toLocaleString('zh-CN', { month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' });
+}
+
+function renderPagination(page, total) {
+    var tp = Math.ceil(total/pageSize) || 1;
+    document.getElementById('pageInfo').textContent = '第 ' + page + ' 页 / 共 ' + tp + ' 页 (' + total + ' 条)';
+    document.getElementById('prevBtn').disabled = page <= 1;
+    document.getElementById('nextBtn').disabled = page >= tp;
+}
+
+function changePage(d) { currentPage += d; if (currentPage<1) currentPage=1; loadData(); }
+
+async function renderStats(total) {
+    document.getElementById('totalCount').textContent = total;
+    var statuses = [['completed','completedCount'],['pending','pendingCount'],['failed','failedCount']];
+    for (var i = 0; i < statuses.length; i++) {
+        try {
+            var r = await fetch('/api/v1/analysis/list?page=1&page_size=1&status=' + statuses[i][0]);
+            var d = await r.json();
+            document.getElementById(statuses[i][1]).textContent = d.data?.total ?? 0;
+        } catch(e) { document.getElementById(statuses[i][1]).textContent = '?'; }
+    }
+}
+
+async function viewDetail(id) {
+    try {
+        var r = await fetch('/api/v1/analysis/detail/' + id);
+        var result = await r.json();
+        if (result.code !== 0) { alert('获取详情失败'); return; }
+        var d = result.data;
+
+        document.getElementById('modalTitle').textContent = '分析详情 #' + d.id + ' - ' + (d.examineeName||'考生');
+        document.getElementById('modalInfo').innerHTML =
+            '<p><strong>用户：</strong>' + (d.examineeName||'-') + ' (' + (d.examineeCode||'-') + ')</p>' +
+            '<p><strong>试卷：</strong>' + (d.paperName||'-') + '</p>' +
+            '<p><strong>得分：</strong>' + (d.realScore??'-') + ' / ' + (d.totalScore??'-') + '</p>' +
+            '<p><strong>用时：</strong>' + formatDuration(d.useDuration) + '</p>' +
+            '<p><strong>状态：</strong>' + statusBadge(d.analysisStatus) + '</p>' +
+            '<p><strong>时间：</strong>' + (d.createdAt ? new Date(d.createdAt).toLocaleString('zh-CN') : '-') + '</p>';
+
+        // 渲染格式化的分析结果
+        renderFormattedResult(d);
+
+        // 原始JSON
+        document.getElementById('modalResult').textContent =
+            d.analysisResult ? JSON.stringify(d.analysisResult, null, 2) : '暂无分析结果';
+
+        // 重置折叠状态
+        document.getElementById('rawDataBlock').classList.remove('show');
+        document.getElementById('rawToggle').textContent = '📄 查看原始JSON数据';
+
+        document.getElementById('modalOverlay').classList.add('active');
+    } catch(e) { alert('请求失败: ' + e.message); }
+}
+
+function renderFormattedResult(d) {
+    var container = document.getElementById('resultCardContainer');
+    container.innerHTML = '';
+
+    if (d.analysisStatus !== 'completed' || !d.analysisResult) {
+        if (d.analysisStatus === 'failed') {
+            container.innerHTML = '<div class="result-card"><div class="card-header">⚠️ 分析失败</div><div class="card-body"><pre style="color:#ef4444;">' + escHtml(d.analysisError || '未知错误') + '</pre></div></div>';
+        } else {
+            container.innerHTML = '<div class="result-card"><div class="card-header">⏳ 分析中</div><div class="card-body"><p style="color:var(--text-secondary)">Dify 正在分析中，请稍后刷新查看...</p></div></div>';
+        }
+        return;
+    }
+
+    var analysisText = d.analysisResult.analysis_text || '';
+
+    // 提取Word文档链接
+    var docUrl = null;
+    var docMatch = analysisText.match(/(https?:\/\/[^\s"')]*\.docx[^\s"')]*)/);
+    if (docMatch) {
+        docUrl = docMatch[1].replace(/[)）].*$/, '');
+    }
+
+    // 去除think标签（推理过程）
+    var cleanMd = analysisText;
+    if (analysisText.indexOf('<think>') !== -1) {
+        cleanMd = analysisText.replace(/<think>[\s\S]*?<\/think>\s*/g, '');
+    }
+
+    // 从内容中去掉文档链接文字
+    var displayMd = cleanMd;
+    if (docUrl) {
+        displayMd = displayMd.replace(/\[.*?\]\(https?:\/\/[^)]+\.docx[^)]*\)\s*/g, '');
+        displayMd = displayMd.replace(/https?:\/\/[^\s)]+\.docx[^\s)]*/g, '');
+    }
+
+    var html = '';
+
+    // 报告卡片
+    html += '<div class="result-card">';
+    html += '<div class="card-header">📊 Dify 分析报告</div>';
+    html += '<div class="card-body">' + mdToHtml(displayMd) + '</div>';
+    html += '</div>';
+
+    // Word文档下载按钮
+    if (docUrl) {
+        html += '<div style="text-align:center;margin:0 0 16px 0;">';
+        html += '<a class="doc-download-btn" href="' + docUrl + '" target="_blank">';
+        html += '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
+        html += ' 下载 Word 分析报告</a>';
+        html += '</div>';
+    }
+
+    container.innerHTML = html;
+}
+
+function mdToHtml(text) {
+    if (!text) return '<p style="color:var(--text-secondary)">暂无分析内容</p>';
+    text = escHtml(text);
+
+    // 表格行
+    text = text.replace(/\|(.+)\|/g, function(m) {
+        var cells = m.split('|').filter(function(c) { return c.trim() !== ''; });
+        if (cells.length === 0) return m;
+        // 跳过表头分隔行
+        if (cells[0].match(/^[\s:-]+$/)) return '';
+        return '<tr><td>' + cells.join('</td><td>') + '</td></tr>';
+    });
+
+    // 包裹表格
+    text = text.replace(/((?:<tr>.*?<\/tr>\s*)+)/g, '<table>$1</table>');
+
+    // 标题
+    text = text.replace(/^### (.+)$/gm, '<h3>$1</h3>');
+    text = text.replace(/^## (.+)$/gm, '<h2>$1</h2>');
+    text = text.replace(/^# (.+)$/gm, '<h1>$1</h1>');
+
+    // 粗体
+    text = text.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+
+    // 行内代码
+    text = text.replace(/`([^`]+)`/g, '<code>$1</code>');
+
+    // 无序列表
+    text = text.replace(/^- (.+)$/gm, '<li>$1</li>');
+    text = text.replace(/(<li>.*<\/li>\n?)+/g, '<ul>$&</ul>');
+    text = text.replace(/<\/ul>\n<ul>/g, '\n');
+
+    // 有序列表
+    text = text.replace(/^\d+\.\s(.+)$/gm, '<li>$1</li>');
+    text = text.replace(/(?:^<li>.*<\/li>$\n?)+/gm, function(m) { return '<ol>' + m + '</ol>'; });
+
+    // 水平线
+    text = text.replace(/^---\s*$/gm, '<hr>');
+
+    // 段落（未被标签包裹的行）
+    text = text.replace(/^(?!<[hoult]|<table)(.+)$/gm, function(m) {
+        m = m.trim();
+        if (!m || m.startsWith('<')) return m;
+        return '<p>' + m + '</p>';
+    });
+
+    // 清理空段落
+    text = text.replace(/<p>\s*<\/p>/g, '');
+
+    // 表格内部去掉多余的p标签
+    text = text.replace(/<table>[\s\S]*?<\/table>/g, function(m) {
+        return m.replace(/<p>/g, '').replace(/<\/p>/g, '');
+    });
+
+    // 列表内部去掉多余的p标签
+    text = text.replace(/<li>\s*<p>/g, '<li>');
+    text = text.replace(/<\/p>\s*<\/li>/g, '</li>');
+
+    return text;
+}
+
+function toggleRaw() {
+    var block = document.getElementById('rawDataBlock');
+    var toggle = document.getElementById('rawToggle');
+    block.classList.toggle('show');
+    toggle.textContent = block.classList.contains('show') ? '📄 隐藏原始JSON数据' : '📄 查看原始JSON数据';
+}
+
+function escHtml(text) {
+    var d = document.createElement('div');
+    d.textContent = text;
+    return d.innerHTML;
+}
+
+function closeModal() { document.getElementById('modalOverlay').classList.remove('active'); }
+
+function showError(msg) {
+    document.getElementById('tableBody').innerHTML =
+        '<tr><td colspan="8" class="empty-state"><div class="icon" style="color:var(--danger)">⚠️</div><div>' + msg + '</div></td></tr>';
+}
+
+document.getElementById('modalOverlay').addEventListener('click', function(e) { if (e.target===this) closeModal(); });
+
+// Init & auto-refresh
+loadData();
+setInterval(loadData, 30000);
+</script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+version: '3.8'
+
+services:
+  bridge-service:
+    build: .
+    container_name: bridge-service
+    ports:
+      - "8088:8088"
+    volumes:
+      - ./data:/app/data
+      - ./.env:/app/.env:ro
+    restart: always
+    environment:
+      - TZ=Asia/Shanghai
